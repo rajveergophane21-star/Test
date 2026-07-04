@@ -1,0 +1,18 @@
+# dependencies
+node_modules/
+
+# dev/verification tooling (screenshots, harnesses)
+.dev/
+
+# capacitor / android build output
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+android/local.properties
+android/.idea/
+*.iml
+
+# misc
+.DS_Store
+*.log

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Corporate Goose CEO</title>
+  <style>
+    :root { --green:#16c784; --red:#ea3943; --ink:#0d1b2a; --gold:#ffd23f; }
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none;
+        -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; }
+    html,body { width:100%; height:100%; overflow:hidden; background:#0d1b2a;
+        font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; touch-action:none; }
+    #game { position:fixed; inset:0; }
+    canvas { display:block; width:100% !important; height:100% !important; }
+
+    .screen { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+        text-align:center; padding:24px; z-index:20; }
+    .hidden { display:none !important; }
+
+    /* Loading */
+    #loading { background:radial-gradient(circle at 50% 40%,#16324a,#0d1b2a); color:#fff; }
+    #loading .goose { font-size:64px; animation:bob 1s ease-in-out infinite; }
+    @keyframes bob { 0%,100%{transform:translateY(0) rotate(-4deg)} 50%{transform:translateY(-10px) rotate(4deg)} }
+    #barWrap { width:min(70vw,320px); height:12px; background:#08131e; border-radius:8px; margin-top:18px; overflow:hidden; }
+    #bar { height:100%; width:0%; background:linear-gradient(90deg,var(--gold),var(--green)); transition:width .2s; }
+    #loadLabel { margin-top:10px; font-size:13px; opacity:.7; letter-spacing:.5px; }
+
+    /* Start */
+    #start { background:radial-gradient(circle at 50% 30%,rgba(22,50,74,.92),rgba(13,27,42,.97)); color:#fff; }
+    #start h1 { font-size:min(13vw,58px); font-weight:900; line-height:1; letter-spacing:-1px;
+        text-shadow:0 4px 0 rgba(0,0,0,.35); }
+    #start h1 .g { color:var(--gold); }
+    #start .tag { margin-top:10px; font-size:min(4.6vw,19px); color:#9fe3ff; font-weight:600; }
+    .card { margin-top:22px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12);
+        border-radius:16px; padding:16px 18px; max-width:440px; font-size:14.5px; line-height:1.6; color:#cfe0ee; }
+    .card b { color:#fff; }
+    .btn { margin-top:24px; border:none; border-radius:999px; padding:17px 42px; font-size:20px; font-weight:800;
+        color:#0d1b2a; background:linear-gradient(180deg,#ffe066,#ffc300); cursor:pointer;
+        box-shadow:0 8px 0 #b98900,0 12px 22px rgba(0,0,0,.4); transition:transform .06s, box-shadow .06s; }
+    .btn:active { transform:translateY(5px); box-shadow:0 3px 0 #b98900,0 6px 12px rgba(0,0,0,.4); }
+    .credits { margin-top:18px; font-size:11px; opacity:.55; max-width:460px; line-height:1.5; }
+
+    /* HUD */
+    #hud { position:fixed; inset:0; z-index:10; pointer-events:none; }
+    #ticker { position:absolute; top:calc(env(safe-area-inset-top,0) + 12px); left:50%; transform:translateX(-50%);
+        background:rgba(8,19,30,.82); border:1px solid rgba(255,255,255,.14); border-radius:14px;
+        padding:8px 18px; text-align:center; min-width:180px; backdrop-filter:blur(4px); }
+    #stockLabel { font-size:11px; letter-spacing:2px; color:#8fa9bf; font-weight:700; }
+    #stock { font-size:30px; font-weight:900; color:#fff; line-height:1.05; }
+    #stockPct { font-size:14px; font-weight:800; color:var(--green); }
+    #stockPct.dn { color:var(--red); }
+    #timer { position:absolute; top:calc(env(safe-area-inset-top,0) + 14px); right:14px;
+        background:rgba(8,19,30,.82); border:1px solid rgba(255,255,255,.14); border-radius:12px;
+        padding:7px 12px; font-size:20px; font-weight:900; color:#fff; }
+    #timer.warn { color:var(--red); animation:pulse .5s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+    #combo { position:absolute; top:calc(env(safe-area-inset-top,0) + 78px); left:50%; transform:translateX(-50%);
+        font-size:22px; font-weight:900; color:var(--gold); text-shadow:0 2px 6px rgba(0,0,0,.6); opacity:0;
+        transition:opacity .2s; white-space:nowrap; }
+    #eventLine { position:absolute; bottom:calc(env(safe-area-inset-bottom,0) + 128px); left:50%; transform:translateX(-50%);
+        font-size:15px; font-weight:700; color:#fff; background:rgba(8,19,30,.7); padding:6px 14px; border-radius:10px;
+        opacity:0; transition:opacity .3s; white-space:nowrap; max-width:92vw; overflow:hidden; text-overflow:ellipsis; }
+
+    /* floating popups */
+    #popups { position:fixed; inset:0; z-index:15; pointer-events:none; overflow:hidden; }
+    .pop { position:absolute; font-weight:900; font-size:20px; color:var(--gold); text-shadow:0 2px 4px rgba(0,0,0,.7);
+        transform:translate(-50%,-50%); animation:floatUp 1.1s ease-out forwards; white-space:nowrap; }
+    @keyframes floatUp { 0%{opacity:0; transform:translate(-50%,-50%) scale(.6)} 15%{opacity:1; transform:translate(-50%,-70%) scale(1.1)}
+        100%{opacity:0; transform:translate(-50%,-150%) scale(1)} }
+
+    /* Controls */
+    #controls { position:fixed; inset:0; z-index:12; pointer-events:none; }
+    #joy { position:absolute; left:calc(env(safe-area-inset-left,0) + 22px); bottom:calc(env(safe-area-inset-bottom,0) + 26px);
+        width:132px; height:132px; border-radius:50%; background:rgba(255,255,255,.09);
+        border:2px solid rgba(255,255,255,.18); pointer-events:auto; touch-action:none; }
+    #knob { position:absolute; left:50%; top:50%; width:60px; height:60px; margin:-30px 0 0 -30px; border-radius:50%;
+        background:radial-gradient(circle at 40% 35%,#ffffff,#c9d6e2); box-shadow:0 4px 10px rgba(0,0,0,.45); }
+    #honk { position:absolute; right:calc(env(safe-area-inset-right,0) + 24px); bottom:calc(env(safe-area-inset-bottom,0) + 34px);
+        width:118px; height:118px; border-radius:50%; pointer-events:auto; touch-action:none; cursor:pointer;
+        border:none; color:#0d1b2a; font-size:23px; font-weight:900; letter-spacing:1px;
+        background:radial-gradient(circle at 40% 35%,#ffe37a,#ff9f1c); box-shadow:0 8px 0 #c46a00,0 12px 20px rgba(0,0,0,.45);
+        transition:transform .05s, box-shadow .05s; }
+    #honk:active { transform:translateY(5px); box-shadow:0 3px 0 #c46a00,0 6px 12px rgba(0,0,0,.45); }
+    #honk small { display:block; font-size:11px; letter-spacing:0; opacity:.8; }
+
+    #mute { position:fixed; top:calc(env(safe-area-inset-top,0) + 14px); left:14px; z-index:16; width:40px; height:40px;
+        border-radius:10px; border:1px solid rgba(255,255,255,.16); background:rgba(8,19,30,.8); color:#fff; font-size:18px;
+        pointer-events:auto; cursor:pointer; }
+
+    /* Game over */
+    #over { background:radial-gradient(circle at 50% 30%,rgba(22,50,74,.94),rgba(13,27,42,.98)); color:#fff; }
+    #over .rank { font-size:min(11vw,50px); font-weight:900; line-height:1.05; }
+    #over .emoji { font-size:64px; }
+    #over .finalStock { font-size:min(9vw,40px); font-weight:900; color:var(--green); margin-top:6px; }
+    #over .sub { margin-top:8px; font-size:15px; color:#bcd3e6; max-width:420px; line-height:1.5; }
+    #over .stats { margin-top:14px; font-size:14px; color:#9fb6c9; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+
+  <div id="hud" class="hidden">
+    <div id="ticker">
+      <div id="stockLabel">$GOOSE &nbsp;•&nbsp; NASDAQ</div>
+      <div id="stock">$100</div>
+      <div id="stockPct">▲ +0%</div>
+    </div>
+    <div id="timer">1:30</div>
+    <div id="combo"></div>
+    <div id="eventLine"></div>
+  </div>
+
+  <div id="popups"></div>
+
+  <div id="controls" class="hidden">
+    <div id="joy"><div id="knob"></div></div>
+    <button id="honk">HONK<small>disrupt</small></button>
+  </div>
+  <button id="mute" class="hidden">🔊</button>
+
+  <div id="loading" class="screen">
+    <div class="goose">🪿</div>
+    <div id="barWrap"><div id="bar"></div></div>
+    <div id="loadLabel">Booting the corporate mainframe…</div>
+  </div>
+
+  <div id="start" class="screen hidden">
+    <h1><span class="g">CORPORATE</span><br>GOOSE <span class="g">CEO</span> 🪿📈</h1>
+    <div class="tag">Run the startup into the ground. For the shareholders.</div>
+    <div class="card">
+      You are a <b>goose</b>. You are also, somehow, the <b>CEO</b>.<br>
+      The Q3 earnings call is in <b>90 seconds</b>. <b>HONK</b> to terrify interns,
+      knock over everything, and pump <b>$GOOSE</b> to the moon. 🚀<br>
+      <b>Move:</b> left stick &nbsp;·&nbsp; <b>Honk:</b> big button (or Space)
+    </div>
+    <button id="startBtn" class="btn">HONK TO BEGIN</button>
+    <div class="credits" id="creditsLine">Built with open-source CC0/CC-BY 3D models — see credits.</div>
+  </div>
+
+  <div id="over" class="screen hidden">
+    <div class="emoji" id="overEmoji">🦄</div>
+    <div class="rank" id="overRank">UNICORN</div>
+    <div class="finalStock" id="overStock">$0</div>
+    <div class="sub" id="overSub"></div>
+    <div class="stats" id="overStats"></div>
+    <button id="againBtn" class="btn">HONK AGAIN</button>
+  </div>
+
+  <script src="bundle.js"></script>
+</body>
+</html>

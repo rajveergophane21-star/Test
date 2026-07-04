@@ -1,0 +1,23 @@
+{
+  "name": "corporate-goose-ceo",
+  "version": "1.0.0",
+  "description": "Corporate Goose CEO — a low-poly 3D physics-comedy game where a goose runs a tech startup into the ground via pure honking chaos.",
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "sync": "npm run build && npx cap sync android",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug"
+  },
+  "author": "Corporate Goose CEO",
+  "license": "MIT",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "esbuild": "^0.24.0",
+    "playwright": "^1.61.1"
+  }
+}

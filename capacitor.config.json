@@ -1,0 +1,11 @@
+{
+  "appId": "com.viralgoose.ceo",
+  "appName": "Corporate Goose CEO",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

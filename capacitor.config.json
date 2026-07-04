@@ -1,6 +1,6 @@
 {
-  "appId": "com.viralgoose.ceo",
-  "appName": "Corporate Goose CEO",
+  "appId": "com.neonhorde.game",
+  "appName": "Neon Horde",
   "webDir": "www",
   "android": {
     "allowMixedContent": true

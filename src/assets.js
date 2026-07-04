@@ -40,7 +40,7 @@ export async function loadModels(keys, base = "assets/models/", onProgress) {
 }
 
 // Instantiate a normalized copy of a prototype.
-// opts: { targetHeight?, targetSize?, yaw?, modelYaw?, shadow? }
+// opts: { targetHeight?, targetSize?, yaw?, modelYaw?, shadow?, tint?, emissive?, emissiveIntensity? }
 //   yaw      -> applied to the returned holder (placement / locomotion facing)
 //   modelYaw -> baked onto the inner model (corrects the asset's native forward)
 // The holder's origin sits at the model's footprint centre on the floor.
@@ -55,7 +55,21 @@ export function instantiate(proto, opts = {}) {
       o.castShadow = shadow;
       o.receiveShadow = false;
       if (o.isSkinnedMesh) o.frustumCulled = false; // posed bounds are unreliable
-      if (o.material) o.material.side = THREE.FrontSide;
+      if (o.material) {
+        // Clone materials so per-instance recolouring doesn't bleed across the horde.
+        o.material = Array.isArray(o.material)
+          ? o.material.map((m) => m.clone())
+          : o.material.clone();
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach((m) => {
+          m.side = THREE.FrontSide;
+          if (opts.tint && m.color) m.color.multiply(opts.tint);
+          if (opts.emissive && m.emissive) {
+            m.emissive.copy(opts.emissive);
+            m.emissiveIntensity = opts.emissiveIntensity ?? 1;
+          }
+        });
+      }
     }
   });
 

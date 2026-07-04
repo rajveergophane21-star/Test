@@ -1,36 +1,40 @@
+// Definitive top-down check at FINAL config yaws. Green arrow = +Z. Every head
+// must point along its green arrow (down the screen).
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadModels, instantiate } from "./assets.js";
+import { ENEMY_TYPES } from "./config.js";
 
-const params = new URLSearchParams(location.search);
-const key = params.get("m") || "worker1";
-
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-renderer.setClearColor(0x223344);
-document.body.appendChild(renderer.domElement);
-
+const canvas = document.getElementById("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(1000, 400, false);
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
-const dir = new THREE.DirectionalLight(0xffffff, 1.2); dir.position.set(3, 6, 4); scene.add(dir);
-scene.add(new THREE.GridHelper(4, 8, 0xffff00, 0x556677));
-scene.add(new THREE.AxesHelper(2)); // X red, Y green, Z blue
+scene.background = new THREE.Color(0x05060f);
+const camera = new THREE.PerspectiveCamera(45, 1000 / 400, 0.1, 200);
+camera.position.set(0, 16, 0.0001);
+camera.up.set(0, 0, -1);
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223, 2.4));
+const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(0, 10, 2); scene.add(dl);
 
-const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.01, 100);
-const view = params.get("v") || "front";
-if (view === "side") cam.position.set(4, 1.6, 0);
-else cam.position.set(0.1, 1.6, 4);
-cam.lookAt(0, 0.9, 0);
-
-const info = document.getElementById("info");
-new GLTFLoader().load("assets/models/" + key + ".glb", (g) => {
-  const o = g.scene;
-  scene.add(o);
-  const box = new THREE.Box3().setFromObject(o);
-  const size = new THREE.Vector3(); box.getSize(size);
-  const center = new THREE.Vector3(); box.getCenter(center);
-  info.textContent = `${key}: rawSize=(${size.x.toFixed(2)}, ${size.y.toFixed(2)}, ${size.z.toFixed(2)}) center=(${center.x.toFixed(2)}, ${center.y.toFixed(2)}, ${center.z.toFixed(2)}) anims=${g.animations.length}`;
-  window.__anims = g.animations.map((a) => a.name);
-  window.__done = true;
+// spark(fox), charger(horse), wisp(parrot) — quadruped/bird facings
+const items = [ENEMY_TYPES.spark, ENEMY_TYPES.charger, ENEMY_TYPES.wisp];
+const keys = ["fox", "horse", "parrot"];
+const anims = ["Run", "horse_A_", "parrot_A_"];
+const mixers = [];
+loadModels(keys, "assets/models/").then((models) => {
+  items.forEach((def, i) => {
+    const x = (i - 1) * 6;
+    const g = instantiate(models[keys[i]], { targetHeight: 3, modelYaw: def.modelYaw || 0, emissive: def.emissive, emissiveIntensity: 0.5 });
+    g.position.set(x, 0, 0);
+    scene.add(g);
+    scene.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x, 0.1, 0), 3, 0x2bff6a, 0.8, 0.5));
+    const mx = new THREE.AnimationMixer(g.userData.model);
+    const clip = g.userData.animations.find((c) => c.name === anims[i]);
+    if (clip) mx.clipAction(clip).play();
+    mixers.push(mx);
+  });
+  window.__ready = true;
 });
-
-renderer.setAnimationLoop(() => renderer.render(scene, cam));
+const clock = new THREE.Clock();
+function frame() { requestAnimationFrame(frame); const dt = clock.getDelta(); mixers.forEach((m) => m.update(dt)); renderer.render(scene, camera); }
+frame();

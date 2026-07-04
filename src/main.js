@@ -1,269 +1,274 @@
 import * as THREE from "three";
-import { loadModels, instantiate } from "./assets.js";
-import { buildWorld } from "./world.js";
-import { makeGoose } from "./goose.js";
+import { loadModels } from "./assets.js";
+import { MODEL_KEYS, biomeForWave } from "./config.js";
+import { createArena } from "./arena.js";
+import { createPlayer } from "./player.js";
+import { createEnemyManager } from "./enemies.js";
+import { createWeaponSystem } from "./weapons.js";
+import { createPickups } from "./pickups.js";
+import { createDirector } from "./waves.js";
+import { createEffects } from "./effects.js";
+import { buildOffers } from "./upgrades.js";
 import { createUI } from "./ui.js";
-import * as Sound from "./audio.js";
+import * as A from "./audio.js";
 
-const MODEL_KEYS = ["goose", "desk", "chair", "monitor", "worker1", "plant", "mug", "cooler", "printer", "stapler"];
-// per-model facing correction (radians) — tuned so models face their intended direction
-const GOOSE_YAW = 0;
-const WORKER_YAW = 0;
-
-const ROUND_TIME = 90;
-const MAX_SPEED = 6.2;
-const HONK_RADIUS = 5.0;
-const HONK_COOLDOWN = 0.5;
-
-const RATINGS = [
-  { min: 12000, emoji: "🦄", rank: "UNICORN", sub: "You IPO'd on pure chaos. The board weeps tears of equity." },
-  { min: 7000, emoji: "🚀", rank: "SERIES C", sub: "Nobody understands the business model but the line goes UP." },
-  { min: 3500, emoji: "📈", rank: "SERIES A", sub: "A promising disruptor in the emerging honk economy." },
-  { min: 1200, emoji: "💼", rank: "SEED ROUND", sub: "Mildly concerning numbers. Extremely fundable vibes." },
-  { min: 0, emoji: "📉", rank: "BANKRUPT", sub: "Back to the pond. The SEC has left several voicemails." },
-];
+const STATE = { LOADING: 0, MENU: 1, PLAYING: 2, LEVELUP: 3, OVER: 4 };
 
 const ui = createUI();
-let renderer, scene, camera, sun;
-let models, world, goose;
-let state = "loading";
-const clock = new THREE.Clock();
 
-// game vars
-let score, stock, timeLeft, honkCd, combo, comboTimer, shake;
-let stats;
-const goosePos = new THREE.Vector3();
-const gooseVel = new THREE.Vector3();
-let gooseYaw = 0;
-const camPos = new THREE.Vector3();
+// ---- renderer / scene / camera ----
+const canvas = document.getElementById("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 400);
+const CAM_OFF = new THREE.Vector3(0, 15.5, 12);
 const camTarget = new THREE.Vector3();
-const tmp = new THREE.Vector3();
-const CAM_OFFSET = new THREE.Vector3(0, 8.6, 10.5);
+const camPos = new THREE.Vector3();
+const shakeVec = new THREE.Vector3();
 
-init();
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
 
-async function init() {
-  const container = document.getElementById("game");
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  container.appendChild(renderer.domElement);
+// ---- systems (created after models load) ----
+let models, arena, player, enemies, weapons, pickups, director, effects;
+let state = STATE.LOADING;
+let runTime = 0, score = 0, kills = 0, pendingLevels = 0, overTimer = 0;
+let pickupSfxCd = 0;
+const proj = new THREE.Vector3();
 
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xbfe3f2);
-  scene.fog = new THREE.Fog(0xbfe3f2, 34, 60);
+function worldToScreen(v, yOff = 1.6) {
+  proj.set(v.x, yOff, v.z).project(camera);
+  return {
+    x: (proj.x * 0.5 + 0.5) * window.innerWidth,
+    y: (-proj.y * 0.5 + 0.5) * window.innerHeight,
+  };
+}
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x556677, 1.05);
-  scene.add(hemi);
-  sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
-  sun.position.set(10, 18, 8);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 60;
-  const s = 20;
-  sun.shadow.camera.left = -s; sun.shadow.camera.right = s;
-  sun.shadow.camera.top = s; sun.shadow.camera.bottom = -s;
-  sun.shadow.bias = -0.0006;
-  scene.add(sun);
-  scene.add(sun.target);
-
-  camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 200);
-  camera.position.set(0, 10, 12);
-  camera.lookAt(0, 0, 0);
-
-  window.addEventListener("resize", onResize);
-
-  Sound.initAudio();
-  ui.onStart(startGame);
-  ui.onRestart(startGame);
-  ui.onMute(() => { Sound.setMuted(!Sound.isMuted()); ui.setMuted(Sound.isMuted()); });
-
-  // load all models with progress
+async function boot() {
   models = await loadModels(MODEL_KEYS, "assets/models/", (p, key) => {
-    ui.setProgress(p, "Loading " + key + "…");
+    ui.setProgress(p, "loading " + key + "…");
   });
-  ui.setProgress(1, "Ready to honk.");
+  effects = createEffects(scene);
+  arena = createArena(scene);
+  arena.setBiome(biomeForWave(1));
+  player = createPlayer(models);
+  scene.add(player.group);
+  enemies = createEnemyManager(scene, models, effects);
+  weapons = createWeaponSystem(scene, effects, enemies, player);
+  pickups = createPickups(scene, effects);
+  director = createDirector(enemies, player);
+  wireGameplay();
 
-  buildScene();
-  ui.showStart();
-  renderer.setAnimationLoop(loop);
-}
-
-function buildScene() {
-  if (world) { scene.remove(world.group); disposeGroup(world.group); }
-  if (goose) { scene.remove(goose.holder); }
-
-  world = buildWorld(scene, models);
-
-  const gooseHolder = instantiate(models.goose, { targetHeight: 1.15, modelYaw: GOOSE_YAW });
-  gooseHolder.position.set(0, 0, 4);
-  scene.add(gooseHolder);
-  goose = makeGoose(gooseHolder);
-
-  if (typeof window !== "undefined" && window.__DEBUG_CGCEO) {
-    window.__scene = scene; window.__world = world; window.__goose = goose;
-  }
-
-  goosePos.copy(gooseHolder.position);
-  gooseVel.set(0, 0, 0);
-  gooseYaw = Math.PI; // face into the office
-  gooseHolder.rotation.y = gooseYaw;
-  camPos.copy(goosePos).add(CAM_OFFSET);
+  // place camera immediately so the menu shows the arena
+  camTarget.copy(player.position);
+  camPos.copy(player.position).add(CAM_OFF);
   camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+
+  ui.setProgress(1, "ready");
+  ui.showStart();
+  state = STATE.MENU;
 }
 
-function startGame() {
-  Sound.resumeAudio();
-  buildScene();
-  score = 0; stock = 100; timeLeft = ROUND_TIME; honkCd = 0;
-  combo = 0; comboTimer = 0; shake = 0;
-  stats = { scared: 0, wrecked: 0, honks: 0 };
-  ui.input.x = 0; ui.input.z = 0; ui.input.honkQueued = false;
-  ui.setStock(stock, 0);
-  ui.setTimer(timeLeft);
-  ui.setCombo(1);
+function wireGameplay() {
+  enemies.onDamage = (e, dmg, crit) => {
+    if (crit || Math.random() < 0.4) {
+      const s = worldToScreen(e.group.position, e.group.userData.size.y + 0.4);
+      ui.floatNumber(Math.round(dmg), s.x, s.y, crit ? "crit" : "");
+    }
+  };
+  enemies.onPlayerHit = (dmg) => {
+    const taken = player.takeDamage(dmg);
+    if (taken > 0) {
+      ui.hurtFlash();
+      effects.shake(0.35);
+      A.sfxHurt();
+    }
+  };
+  enemies.onKill = (e) => {
+    kills++;
+    score += e.isBoss ? 800 : 10 + e.def.xp * 4;
+    A.sfxKill();
+    if (e.isBoss) {
+      effects.shake(0.9);
+      ui.banner("OVERSEER DOWN", "var(--gold)");
+      // boss showers XP
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2, r = Math.random() * 4;
+        pickups.spawnXP({ x: e.group.position.x + Math.cos(a) * r, z: e.group.position.z + Math.sin(a) * r }, 12);
+      }
+      pickups.spawnHeal(e.group.position, 40);
+    } else {
+      pickups.spawnXP(e.group.position, e.def.xp);
+      if (Math.random() < 0.02) pickups.spawnHeal(e.group.position, 25);
+    }
+  };
+
+  director.onWave = (wave) => {
+    arena.setBiome(biomeForWave(wave));
+    if (wave > 1) { ui.banner("WAVE " + wave); A.sfxWave(); }
+  };
+  director.onBoss = () => {
+    ui.banner("⚠ OVERSEER INCOMING", "var(--gold)");
+    A.sfxBoss();
+    effects.shake(0.6);
+  };
+}
+
+// ---- level-up flow ----
+function collectXP(amount) {
+  const gained = player.addXP(amount);
+  if (gained > 0) pendingLevels += gained;
+  if (pickupSfxCd <= 0) { A.sfxPickup(); pickupSfxCd = 0.05; }
+}
+function openLevelUp() {
+  state = STATE.LEVELUP;
+  A.sfxLevelUp();
+  const offers = buildOffers(player);
+  ui.showLevelUp(offers, player.stats.level);
+}
+ui.onPick((offer) => {
+  offer.apply();
+  A.sfxSelect();
+  pendingLevels--;
+  if (pendingLevels > 0) openLevelUp();
+  else state = STATE.PLAYING;
+});
+
+// ---- run control ----
+function startRun() {
+  A.initAudio(); A.resumeAudio();
+  runTime = 0; score = 0; kills = 0; pendingLevels = 0; overTimer = 0;
+  ui.hideOverlays();
   ui.startGame();
-  ui.setMuted(Sound.isMuted());
-  state = "playing";
+  director.start();
+  state = STATE.PLAYING;
 }
 
-function honk() {
-  if (state !== "playing" || honkCd > 0) return;
-  honkCd = HONK_COOLDOWN;
-  stats.honks++;
-  goose.triggerHonk();
-  Sound.honk(1);
-  shake = Math.min(1, shake + 0.7);
-  const events = world.applyHonk(goosePos, HONK_RADIUS, 1);
-  handleEvents(events);
+function resetWorld() {
+  enemies.clear();
+  weapons.reset();
+  pickups.clear();
+  // rebuild a fresh player (stats/animation reset)
+  scene.remove(player.group);
+  player = createPlayer(models);
+  scene.add(player.group);
+  // rewire references that captured the old player
+  enemies = createEnemyManager(scene, models, effects);
+  weapons = createWeaponSystem(scene, effects, enemies, player);
+  director = createDirector(enemies, player);
+  wireGameplay();
 }
 
-function handleEvents(events) {
-  for (const ev of events) {
-    combo++;
-    comboTimer = 2.0;
-    const mult = Math.min(6, 1 + Math.floor(combo / 4));
-    const pts = Math.round(ev.points * mult);
-    score += pts;
-    stock = 100 + score;
-    if (ev.label && ev.label.includes("Intern") || (ev.sound === "yelp")) stats.scared++;
-    else stats.wrecked++;
-    // sound
-    if (ev.sound === "clink") Sound.clink();
-    else if (ev.sound === "thump") Sound.thump(1);
-    else if (ev.sound === "yelp") Sound.yelp();
-    Sound.cha(mult);
-    // popup at projected position
-    tmp.copy(ev.pos); tmp.y += 1;
-    tmp.project(camera);
-    const sx = (tmp.x * 0.5 + 0.5) * window.innerWidth;
-    const sy = (-tmp.y * 0.5 + 0.5) * window.innerHeight;
-    ui.popup("+$" + pts, sx, sy);
-    ui.event(ev.label);
+ui.onStart(() => startRun());
+ui.onRestart(() => { resetWorld(); startRun(); });
+ui.onDash(() => {}); // dash handled in update via input flag
+ui.onMute(() => { const m = !A.isMuted(); A.setMuted(m); ui.setMuted(m); });
+
+function rankFor(wave) {
+  if (wave >= 25) return { rank: "SINGULARITY", color: "#ffd23c" };
+  if (wave >= 20) return { rank: "LEGEND", color: "#ffd23c" };
+  if (wave >= 15) return { rank: "OVERSEER", color: "#b14dff" };
+  if (wave >= 10) return { rank: "SLAYER", color: "#ff3caa" };
+  if (wave >= 7) return { rank: "HUNTER", color: "#4dff8a" };
+  if (wave >= 4) return { rank: "SURVIVOR", color: "#35f0ff" };
+  return { rank: "SCRAPPED", color: "#9fb3d8" };
+}
+
+function endRun() {
+  state = STATE.OVER;
+  A.sfxGameOver();
+  const wave = director.wave;
+  const r = rankFor(wave);
+  const finalScore = Math.floor(score) + (wave - 1) * 250 + player.stats.level * 40 + Math.floor(runTime) * 2;
+  ui.showOver({
+    rank: r.rank, color: r.color,
+    sub: "you reached wave " + wave,
+    rows: [
+      ["Wave reached", wave],
+      ["Level", player.stats.level],
+      ["Kills", kills],
+      ["Survived", Math.floor(runTime / 60) + ":" + String(Math.floor(runTime % 60)).padStart(2, "0")],
+    ],
+    score: finalScore,
+  });
+}
+
+// ---- main loop ----
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  let dt = clock.getDelta();
+  if (dt > 0.05) dt = 0.05; // clamp big hitches
+  const t = clock.elapsedTime;
+
+  if (state === STATE.PLAYING || state === STATE.OVER) {
+    pickupSfxCd = Math.max(0, pickupSfxCd - dt);
+    if (state === STATE.PLAYING) {
+      runTime += dt;
+      score += dt * 2;
+      player.update(dt, ui.input, t);
+      // dash
+      if (ui.input.dashQueued) {
+        ui.input.dashQueued = false;
+        if (player.tryDash(() => { A.sfxDash(); effects.shake(0.15); })) {}
+      }
+      ui.setDashCooling(!player.dashReady());
+
+      director.update(dt);
+      enemies.update(dt, player);
+      weapons.update(dt);
+      pickups.update(dt, player, collectXP, (h) => player.heal(h));
+
+      if (pendingLevels > 0 && !player.isDead()) openLevelUp();
+
+      // HUD
+      const S = player.stats;
+      ui.setHP(S.hp, S.maxHP);
+      ui.setXP(S.xp, S.xpNeed, S.level);
+      ui.setStats(director.wave, runTime, kills, Math.floor(score));
+
+      if (player.isDead()) {
+        overTimer += dt;
+        if (overTimer > 1.4) endRun();
+      }
+    } else {
+      // OVER: let effects settle, keep enemies drifting
+      player.update(dt, { x: 0, z: 0 }, t);
+      enemies.update(dt, player);
+    }
+    effects.update(dt);
+    arena.update(dt, t);
+  } else {
+    // MENU / LEVELUP: idle-animate the scene gently
+    if (player) player.update(dt, { x: 0, z: 0 }, t);
+    if (arena) arena.update(dt, t);
+    if (effects) effects.update(dt);
   }
-  if (events.length) {
-    ui.setStock(stock, (stock - 100) / 100 * 100);
-    const mult = Math.min(6, 1 + Math.floor(combo / 4));
-    ui.setCombo(mult);
-  }
-}
 
-function loop() {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  if (state === "playing") updateGame(dt);
+  // camera follow + shake
+  if (player) {
+    camTarget.lerp(player.position, Math.min(1, dt * 6));
+    effects.shakeOffset(shakeVec);
+    camPos.copy(camTarget).add(CAM_OFF).add(shakeVec);
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget.x, camTarget.y + 1.2, camTarget.z);
+  }
+
   renderer.render(scene, camera);
 }
 
-function updateGame(dt) {
-  // ----- honk input -----
-  if (ui.input.honkQueued) { ui.input.honkQueued = false; honk(); }
-  if (honkCd > 0) honkCd -= dt;
-
-  // ----- movement (camera-relative, fixed azimuth) -----
-  let ix = ui.input.x, iz = ui.input.z;
-  const inLen = Math.hypot(ix, iz);
-  if (inLen > 1) { ix /= inLen; iz /= inLen; }
-  // forward (joystick up) = into the screen = -Z
-  const desiredX = ix * MAX_SPEED;
-  const desiredZ = -iz * MAX_SPEED;
-  gooseVel.x += (desiredX - gooseVel.x) * Math.min(1, dt * 10);
-  gooseVel.z += (desiredZ - gooseVel.z) * Math.min(1, dt * 10);
-
-  goosePos.x += gooseVel.x * dt;
-  goosePos.z += gooseVel.z * dt;
-  world.collideStatic(goosePos, goose.holder.userData.radius || 0.5);
-
-  const speed = Math.hypot(gooseVel.x, gooseVel.z);
-  const speed01 = Math.min(1, speed / MAX_SPEED);
-  if (speed > 0.4) {
-    const targetYaw = Math.atan2(gooseVel.x, gooseVel.z);
-    gooseYaw = lerpAngle(gooseYaw, targetYaw, Math.min(1, dt * 12));
-  }
-  goose.holder.position.copy(goosePos);
-  goose.holder.rotation.y = gooseYaw;
-  goose.update(dt, speed01);
-
-  // goose bumping into things
-  if (speed > 0.5) handleEvents(world.applyGooseTouch(goosePos, gooseVel, goose.holder.userData.radius || 0.5));
-
-  // ----- world physics -----
-  world.update(dt, clock.elapsedTime);
-
-  // ----- combo decay -----
-  if (comboTimer > 0) { comboTimer -= dt; if (comboTimer <= 0) { combo = 0; ui.setCombo(1); } }
-
-  // ----- timer -----
-  timeLeft -= dt;
-  if (timeLeft <= 0) { timeLeft = 0; endGame(); }
-  ui.setTimer(timeLeft);
-
-  // ----- camera follow (fixed azimuth) + shake -----
-  camTarget.copy(goosePos).add(CAM_OFFSET);
-  camPos.lerp(camTarget, Math.min(1, dt * 4));
-  camera.position.copy(camPos);
-  if (shake > 0) {
-    shake = Math.max(0, shake - dt * 2.5);
-    const m = shake * 0.4;
-    camera.position.x += (Math.random() - 0.5) * m;
-    camera.position.y += (Math.random() - 0.5) * m;
-  }
-  camera.lookAt(goosePos.x, goosePos.y + 1.0, goosePos.z);
-  sun.target.position.copy(goosePos);
-}
-
-function endGame() {
-  state = "over";
-  const r = RATINGS.find((x) => score >= x.min) || RATINGS[RATINGS.length - 1];
-  Sound.fanfare(score >= 3500);
-  ui.showOver({
-    emoji: r.emoji, rank: r.rank, stock,
-    sub: r.sub,
-    stats: `😱 ${stats.scared} employees traumatized &nbsp;·&nbsp; 💥 ${stats.wrecked} things destroyed &nbsp;·&nbsp; 📣 ${stats.honks} honks`,
-  });
-}
-
-function lerpAngle(a, b, t) {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
-}
-
-function disposeGroup(g) {
-  g.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material) {
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
-    }
-  });
-}
-
-function onResize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-}
+boot();
+frame();

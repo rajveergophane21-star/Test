@@ -1,19 +1,22 @@
-// DOM overlay + touch/keyboard controls. Exposes a small API to main.js.
+// DOM overlay + touch/keyboard controls. Exposes an API to main.js.
 export function createUI() {
   const $ = (id) => document.getElementById(id);
   const el = {
     hud: $("hud"), controls: $("controls"), mute: $("mute"),
     loading: $("loading"), bar: $("bar"), loadLabel: $("loadLabel"),
     start: $("start"), startBtn: $("startBtn"),
-    over: $("over"), overEmoji: $("overEmoji"), overRank: $("overRank"),
-    overStock: $("overStock"), overSub: $("overSub"), overStats: $("overStats"), againBtn: $("againBtn"),
-    stock: $("stock"), stockPct: $("stockPct"), timer: $("timer"),
-    combo: $("combo"), eventLine: $("eventLine"), popups: $("popups"),
-    joy: $("joy"), knob: $("knob"), honk: $("honk"),
+    over: $("over"), overRank: $("overRank"), overSub: $("overSub"),
+    overStats: $("overStats"), overScore: $("overScore"), againBtn: $("againBtn"),
+    hpFill: $("hpFill"), hpLabel: $("hpLabel"), xpFill: $("xpFill"), xpLabel: $("xpLabel"),
+    waveChip: $("waveChip"), timeChip: $("timeChip"), killChip: $("killChip"), scoreChip: $("scoreChip"),
+    banner: $("banner"), toast: $("toast"),
+    joy: $("joy"), knob: $("knob"), dash: $("dash"),
+    levelup: $("levelup"), cards: $("cards"), lvSub: $("lvSub"),
+    dmgLayer: $("dmgLayer"), hurtFlash: $("hurtFlash"),
   };
 
-  const input = { x: 0, z: 0, honkQueued: false };
-  const handlers = { start: null, restart: null, honk: null, mute: null };
+  const input = { x: 0, z: 0, dashQueued: false };
+  const handlers = { start: null, restart: null, dash: null, mute: null, pick: null };
 
   // ---------- joystick ----------
   let joyId = null, joyCX = 0, joyCY = 0;
@@ -32,7 +35,7 @@ export function createUI() {
     const len = Math.hypot(dx, dy);
     if (len > R) { dx = dx / len * R; dy = dy / len * R; }
     el.knob.style.transform = `translate(${dx}px,${dy}px)`;
-    input.x = dx / R; input.z = -dy / R; // up = forward
+    input.x = dx / R; input.z = -dy / R; // up = forward (-Z)
   }
   function joyEnd(e) {
     if (joyId == null) return;
@@ -55,16 +58,19 @@ export function createUI() {
   window.addEventListener("mousemove", (e) => { if (joyId === "mouse") joyMove(e); });
   window.addEventListener("mouseup", (e) => { if (joyId === "mouse") joyEnd(e); });
 
-  // ---------- honk ----------
-  function doHonk(e) { if (e) e.preventDefault(); input.honkQueued = true; if (handlers.honk) handlers.honk(); }
-  el.honk.addEventListener("touchstart", doHonk, { passive: false });
-  el.honk.addEventListener("mousedown", doHonk);
+  // ---------- dash ----------
+  function doDash(e) { if (e) e.preventDefault(); input.dashQueued = true; if (handlers.dash) handlers.dash(); }
+  el.dash.addEventListener("touchstart", doDash, { passive: false });
+  el.dash.addEventListener("mousedown", doDash);
 
-  // ---------- keyboard (desktop testing) ----------
+  // ---------- keyboard ----------
   const keys = {};
   window.addEventListener("keydown", (e) => {
     keys[e.code] = true;
-    if (e.code === "Space") { e.preventDefault(); doHonk(); }
+    if (e.code === "Space" || e.code === "ShiftLeft") { e.preventDefault(); doDash(); }
+    if (e.code === "Digit1") pickCard(0);
+    if (e.code === "Digit2") pickCard(1);
+    if (e.code === "Digit3") pickCard(2);
     updateKeyMove();
   });
   window.addEventListener("keyup", (e) => { keys[e.code] = false; updateKeyMove(); });
@@ -82,14 +88,24 @@ export function createUI() {
   el.againBtn.addEventListener("click", () => handlers.restart && handlers.restart());
   el.mute.addEventListener("click", () => handlers.mute && handlers.mute());
 
-  // ---------- API ----------
-  let lastEvent = 0;
+  // ---------- level-up cards ----------
+  let currentOffers = null;
+  function pickCard(i) {
+    if (!currentOffers || i >= currentOffers.length) return;
+    const off = currentOffers[i];
+    currentOffers = null;
+    el.levelup.classList.add("hidden");
+    if (handlers.pick) handlers.pick(off);
+  }
+
+  let bannerTimer = 0, toastTimer = 0;
   return {
     input,
     onStart: (cb) => (handlers.start = cb),
     onRestart: (cb) => (handlers.restart = cb),
-    onHonk: (cb) => (handlers.honk = cb),
+    onDash: (cb) => (handlers.dash = cb),
     onMute: (cb) => (handlers.mute = cb),
+    onPick: (cb) => (handlers.pick = cb),
 
     setProgress(p, label) {
       el.bar.style.width = Math.round(p * 100) + "%";
@@ -99,50 +115,93 @@ export function createUI() {
     startGame() {
       el.start.classList.add("hidden");
       el.over.classList.add("hidden");
+      el.levelup.classList.add("hidden");
       el.loading.classList.add("hidden");
       el.hud.classList.remove("hidden");
       el.controls.classList.remove("hidden");
       el.mute.classList.remove("hidden");
     },
-    setStock(v, pct) {
-      el.stock.textContent = "$" + Math.round(v).toLocaleString();
-      const up = pct >= 0;
-      el.stockPct.textContent = (up ? "▲ +" : "▼ ") + pct.toFixed(0) + "%";
-      el.stockPct.classList.toggle("dn", !up);
+
+    setHP(hp, max) {
+      el.hpFill.style.width = Math.max(0, (hp / max) * 100) + "%";
+      el.hpLabel.textContent = Math.max(0, Math.ceil(hp)) + " / " + Math.round(max);
     },
-    setTimer(sec) {
-      const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-      el.timer.textContent = m + ":" + String(s).padStart(2, "0");
-      el.timer.classList.toggle("warn", sec <= 10);
+    setXP(xp, need, level) {
+      el.xpFill.style.width = Math.min(100, (xp / need) * 100) + "%";
+      el.xpLabel.textContent = "LV " + level;
     },
-    setCombo(mult) {
-      if (mult >= 2) { el.combo.textContent = "DISRUPTING ×" + mult; el.combo.style.opacity = "1"; }
-      else el.combo.style.opacity = "0";
+    setStats(wave, time, kills, score) {
+      el.waveChip.innerHTML = "WAVE <b>" + wave + "</b>";
+      const m = Math.floor(time / 60), s = Math.floor(time % 60);
+      el.timeChip.textContent = m + ":" + String(s).padStart(2, "0");
+      el.killChip.innerHTML = "KILLS <b>" + kills + "</b>";
+      el.scoreChip.innerHTML = "SCORE <b>" + score.toLocaleString() + "</b>";
     },
-    event(text) {
-      el.eventLine.textContent = text;
-      el.eventLine.style.opacity = "1";
-      clearTimeout(lastEvent);
-      lastEvent = setTimeout(() => (el.eventLine.style.opacity = "0"), 1400);
+    setDashCooling(cooling) { el.dash.classList.toggle("cooling", cooling); },
+
+    banner(text, color) {
+      el.banner.textContent = text;
+      el.banner.style.color = color || "var(--mag)";
+      el.banner.style.opacity = "1";
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => (el.banner.style.opacity = "0"), 1700);
     },
-    popup(text, x, y) {
+    toast(text) {
+      el.toast.textContent = text;
+      el.toast.style.opacity = "1";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (el.toast.style.opacity = "0"), 1300);
+    },
+
+    showLevelUp(offers, level) {
+      currentOffers = offers;
+      el.lvSub.textContent = "REACHED LEVEL " + level + " — CHOOSE ONE";
+      el.cards.innerHTML = "";
+      offers.forEach((o, i) => {
+        const c = document.createElement("div");
+        c.className = "card " + (o.isNew ? "new" : "up");
+        c.innerHTML =
+          '<div class="ic">' + o.icon + "</div>" +
+          '<div class="nm">' + o.name + "</div>" +
+          '<div class="lv">' + (o.isNew ? "NEW" : "LV " + o.nextLevel) + "</div>" +
+          '<div class="ds">' + o.desc + "</div>";
+        c.addEventListener("click", () => pickCard(i));
+        el.cards.appendChild(c);
+      });
+      el.levelup.classList.remove("hidden");
+    },
+
+    // world-space damage/xp numbers; caller passes projected screen coords
+    floatNumber(text, sx, sy, kind) {
       const d = document.createElement("div");
-      d.className = "pop";
+      d.className = "dmg" + (kind ? " " + kind : "");
       d.textContent = text;
-      d.style.left = x + "px"; d.style.top = y + "px";
-      el.popups.appendChild(d);
-      setTimeout(() => d.remove(), 1100);
+      d.style.left = sx + "px";
+      d.style.top = sy + "px";
+      el.dmgLayer.appendChild(d);
+      setTimeout(() => d.remove(), 850);
     },
+    hurtFlash() {
+      el.hurtFlash.style.boxShadow = "inset 0 0 120px 24px rgba(255,40,90,0.55)";
+      setTimeout(() => (el.hurtFlash.style.boxShadow = "inset 0 0 120px 20px rgba(255,40,90,0)"), 120);
+    },
+
     setMuted(m) { el.mute.textContent = m ? "🔇" : "🔊"; },
     showOver(data) {
-      el.overEmoji.textContent = data.emoji;
       el.overRank.textContent = data.rank;
-      el.overStock.textContent = "$" + Math.round(data.stock).toLocaleString();
+      el.overRank.style.color = data.color || "#ff3caa";
       el.overSub.textContent = data.sub;
-      el.overStats.innerHTML = data.stats;
+      el.overStats.innerHTML = data.rows
+        .map((r) => '<div class="k">' + r[0] + '</div><div class="v">' + r[1] + "</div>")
+        .join("");
+      el.overScore.textContent = "SCORE " + data.score.toLocaleString();
       el.hud.classList.add("hidden");
       el.controls.classList.add("hidden");
       el.over.classList.remove("hidden");
+    },
+    hideOverlays() {
+      el.over.classList.add("hidden");
+      el.levelup.classList.add("hidden");
     },
   };
 }

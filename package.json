@@ -1,14 +1,14 @@
 {
-  "name": "corporate-goose-ceo",
+  "name": "neon-horde",
   "version": "1.0.0",
-  "description": "Corporate Goose CEO — a low-poly 3D physics-comedy game where a goose runs a tech startup into the ground via pure honking chaos.",
+  "description": "Neon Horde — a 3D wave-survivor with infinite, escalating levels. Hold back an endless horde of rogue machines on a glowing neon grid.",
   "type": "module",
   "scripts": {
     "build": "node esbuild.mjs",
     "sync": "npm run build && npx cap sync android",
     "apk": "npm run sync && cd android && ./gradlew assembleDebug"
   },
-  "author": "Corporate Goose CEO",
+  "author": "Neon Horde",
   "license": "MIT",
   "dependencies": {
     "three": "^0.170.0"

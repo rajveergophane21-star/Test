@@ -1,37 +1,43 @@
-# Credits — Corporate Goose CEO
+# Credits — Neon Horde
 
-This game is built entirely from free, open-source 3D assets. All models were
-sourced from [Poly Pizza](https://poly.pizza) under CC0 or CC-BY licences.
-Huge thanks to the creators below.
+Neon Horde is built entirely from **free, open-source 3D models** and
+**procedurally-synthesized audio**. Huge thanks to the creators below.
 
 ## 3D Models
 
-| Asset | Role | Creator | Licence | Source |
-|-------|------|---------|---------|--------|
-| Goose | Player character — the CEO | Poly | CC-BY | [link](https://poly.pizza/m/9wn3If7Qgb4) |
-| Desk | Office desks | Kenney | CC0 | [link](https://poly.pizza/m/CKSz6PB1vO) |
-| Office Chair | Office chairs | CMHT | CC-BY | [link](https://poly.pizza/m/dCEsSsJJ1Md) |
-| Monitor | Desk monitors | Poly | CC-BY | [link](https://poly.pizza/m/5qZ5IaClHHw) |
-| Business Man | Interns / employees (animated) | Quaternius | CC0 | [link](https://poly.pizza/m/JFrLIKqvCH) |
-| Potted Plant | Office plants | Poly | CC-BY | [link](https://poly.pizza/m/7zdLrJpwJC6) |
-| Coffee Mug | Coffee mugs | Poly | CC-BY | [link](https://poly.pizza/m/8-L4ibtXS8d) |
-| Water Cooler | Water coolers | J-Toastie | CC-BY | [link](https://poly.pizza/m/zWi9p5FSxD) |
-| Printer | Printers | J-Toastie | CC-BY | [link](https://poly.pizza/m/kpw4fiF8St) |
-| Stapler | Staplers | Poly | CC-BY | [link](https://poly.pizza/m/7NKDv75jVeg) |
+All characters come from two well-known open-source collections: the
+**[three.js examples](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf)**
+and the **[Khronos glTF Sample Models](https://github.com/KhronosGroup/glTF-Sample-Models)**.
 
-## Attribution notes
+| In-game | Model | Source | Author(s) | Licence |
+|---------|-------|--------|-----------|---------|
+| Player / Drone / **OVERSEER** boss | RobotExpressive | three.js examples | Tomás Laulhé, modified by Don McCurdy | CC0 |
+| Spark | Fox | Khronos glTF Sample Models | Model: PixelMannen (CC0); rig & animation: Tom Kranis (CC-BY 4.0) | CC0 / CC-BY 4.0 |
+| Sentinel | Xbot | three.js examples | Adobe [Mixamo](https://www.mixamo.com) | Mixamo licence |
+| Brute | Soldier | three.js examples | Adobe [Mixamo](https://www.mixamo.com) | Mixamo licence |
+| Charger | Horse | three.js examples | mirada for Google (*ROME / 3 Dreams of Black*) | Free for use in three.js examples |
+| Wisp | Parrot / Flamingo / Stork | three.js examples | mirada for Google (*ROME / 3 Dreams of Black*) | Free for use in three.js examples |
 
-CC-BY models require attribution — the creators above are credited in-game
-(start screen) and here. CC0 models (Kenney, Quaternius) are public domain and
-used gratefully.
+### Attribution notes
+
+- **Fox** — the CC-BY 4.0 animation rig by *Tom Kranis* is credited here as
+  required; the base model by *PixelMannen* is CC0.
+- **RobotExpressive** — CC0 by *Tomás Laulhé*, modified by *Don McCurdy*.
+- **Horse, Parrot, Flamingo, Stork** — the classic morph-target models by
+  *mirada* (Google, *3 Dreams of Black*), distributed with three.js examples.
+- **Soldier, Xbot** — Adobe Mixamo characters, distributed with three.js examples.
+
+All models were used as-is (re-scaled, and re-coloured via material tint/emissive
+at runtime). No model geometry was modified.
 
 ## Audio
 
-All sound effects (the honk, thumps, clinks, cash-register blips, fanfare) are
-synthesised procedurally at runtime with the Web Audio API — no audio files.
+Every sound effect — shots, hits, kills, XP pickups, level-up, boss roar, hurt,
+dash, game-over — is **synthesized live at runtime with the Web Audio API**. There
+are no audio files and no audio licensing concerns.
 
 ## Engine & tooling
 
-- [three.js](https://threejs.org) (MIT) — 3D rendering
-- [Capacitor](https://capacitorjs.com) (MIT) — native Android wrapper
-- [esbuild](https://esbuild.github.io) (MIT) — bundler
+- **[three.js](https://threejs.org)** (MIT) — 3D rendering & animation
+- **[Capacitor](https://capacitorjs.com)** (MIT) — native Android wrapper
+- **[esbuild](https://esbuild.github.io)** (MIT) — bundler
